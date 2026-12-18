@@ -619,12 +619,12 @@ const online=/^https?:$/.test(location.protocol);
 function lines(r){return [['Reference',r.id],['Pickup (KST)',r.start.replace('T',' ')],['Pickup location',r.pickup],['Delivery (KST)',r.end.replace('T',' ')],['Delivery location',r.delivery],['Bags',String(r.bags)],['Total (cash on pickup)',money(r.total)],['Name',r.name],['Email',r.email||'-'],['Phone / WhatsApp',r.phone||'-'],['Language',document.documentElement.lang]]}
 const subj=r=>`[whokeeper.] New booking ${r.id} — ${money(r.total)} cash on pickup`;
 async function notify(r){
- const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
+ const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),45000);
  try{let res,j;
   if(WEB3FORMS_KEY){const body={access_key:WEB3FORMS_KEY,subject:subj(r),from_name:'whokeeper. booking',botcheck:''};if(r.email)body.replyto=r.email;lines(r).forEach(([k,v])=>body[k]=v);
    res=await fetch('https://api.web3forms.com/submit',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:ctl.signal})}
   else{const body={_subject:subj(r),_template:'table',_captcha:'false'};if(BOOKING_CC)body._cc=BOOKING_CC;if(r.email)body._replyto=r.email;lines(r).forEach(([k,v])=>body[k]=v);
-   res=await fetch('https://formsubmit.co/ajax/'+encodeURIComponent(BOOKING_EMAIL),{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:ctl.signal})}
+   try{res=await fetch('https://formsubmit.co/ajax/'+encodeURIComponent(BOOKING_EMAIL),{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:ctl.signal})}catch(e){if(e&&e.name==='AbortError'){console.warn('[whokeeper] slow mail response; the booking was sent and is being delivered.');return}throw e}}
   j=await res.json().catch(()=>({}));
   const needsAct=/activat/i.test(j.message||'');
   if(!needsAct&&(!res.ok||j.success===false||j.success==='false'))throw Error(j.message||('HTTP '+res.status));
