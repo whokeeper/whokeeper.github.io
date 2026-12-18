@@ -494,7 +494,7 @@ footer p{color:var(--mute);margin:8px 0 4px}footer small{color:var(--mute);font-
 const BOOKING_EMAIL='2fc92cab07b91f6f15a958821370226c';
 const CONTACT_EMAIL='qua200215@gmail.com';
 const BOOKING_CC='qua200215@gmail.com';
-const WEB3FORMS_KEY='';
+const WEB3FORMS_KEY='390b5882-3183-4046-a3e7-50e3b4e63b91';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>'₩'+n.toLocaleString('en-US');
@@ -634,20 +634,32 @@ form.onsubmit=e=>{e.preventDefault();if(pending)return;const d=Object.fromEntrie
 $('do-edit').onclick=()=>dlg.close();
 
 const online=/^https?:$/.test(location.protocol);
-function lines(r){return [['Reference',r.id],['Pickup (KST)',r.start.replace('T',' ')],['Pickup location',r.pickup],['Delivery (KST)',r.end.replace('T',' ')],['Delivery location',r.delivery],['Bags',String(r.bags)],['Total (cash on pickup)',money(r.total)],['Name',r.name],['Email',r.email||'-'],['Phone / WhatsApp',r.phone||'-'],['Language',document.documentElement.lang]]}
+function lines(r){return [['Reference',r.id],['Pickup (KST)',r.start.replace('T',' ')],['Pickup location',r.pickup],['Delivery (KST)',r.end.replace('T',' ')],['Delivery location',r.delivery],['Bags',String(r.bags)],['Total (cash on pickup)',money(r.total)],['Name',r.name],['Customer e-mail',r.email||'-'],['Phone / WhatsApp',r.phone||'-'],['Language',document.documentElement.lang]]}
 const subj=r=>`[whokeeper.] New booking ${r.id} — ${money(r.total)} cash on pickup`;
+function viaForm(body){return new Promise(res=>{const n='wkpost'+Date.now(),f=document.createElement('iframe');f.name=n;f.hidden=true;f.setAttribute('aria-hidden','true');document.body.appendChild(f);
+ const fm=document.createElement('form');fm.method='POST';fm.action='https://formsubmit.co/'+encodeURIComponent(BOOKING_EMAIL);fm.target=n;fm.acceptCharset='UTF-8';fm.hidden=true;
+ Object.entries(body).forEach(([k,v])=>{const i=document.createElement('input');i.type='hidden';i.name=k;i.value=v;fm.appendChild(i)});
+ document.body.appendChild(fm);let done=false;const fin=()=>{if(done)return;done=true;setTimeout(()=>{fm.remove();f.remove()},60000);res()};f.addEventListener('load',fin);fm.submit();setTimeout(fin,6000)})}
 async function notify(r){
- const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),45000);
- try{let res,j;
-  if(WEB3FORMS_KEY){const body={access_key:WEB3FORMS_KEY,subject:subj(r),from_name:'whokeeper. booking',botcheck:''};if(r.email)body.replyto=r.email;lines(r).forEach(([k,v])=>body[k]=v);
-   res=await fetch('https://api.web3forms.com/submit',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:ctl.signal})}
-  else{const body={_subject:subj(r),_template:'table',_captcha:'false'};if(BOOKING_CC)body._cc=BOOKING_CC;if(r.email)body._replyto=r.email;lines(r).forEach(([k,v])=>body[k]=v);
-   try{res=await fetch('https://formsubmit.co/ajax/'+encodeURIComponent(BOOKING_EMAIL),{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:ctl.signal})}catch(e){if(e&&e.name==='AbortError'){console.warn('[whokeeper] slow mail response; the booking was sent and is being delivered.');return}throw e}}
-  j=await res.json().catch(()=>({}));
-  const needsAct=/activat/i.test(j.message||'');
-  if(!needsAct&&(!res.ok||j.success===false||j.success==='false'))throw Error(j.message||('HTTP '+res.status));
-  if(!WEB3FORMS_KEY&&needsAct)console.warn('[whokeeper] FormSubmit: open the activation email sent to',BOOKING_EMAIL,'and click Activate.');
- }finally{clearTimeout(tm)}}
+ if(WEB3FORMS_KEY){const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),20000);
+  try{const wb={access_key:WEB3FORMS_KEY,subject:subj(r),from_name:'whokeeper. booking',botcheck:''};lines(r).forEach(([k,v])=>wb[k]=v);
+   const res=await fetch('https://api.web3forms.com/submit',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(wb),signal:ctl.signal});
+   const j=await res.json().catch(()=>({}));if(res.ok&&j.success!==false)return;
+   window.__wkLastSendIssue='w3f: '+(j.message||('HTTP '+res.status));
+  }catch(e){window.__wkLastSendIssue='w3f: '+(e&&e.name==='AbortError'?'timeout':(e&&e.message)||'network')}finally{clearTimeout(tm)}
+  console.warn('[whokeeper] primary mail service failed; trying backup.');}
+ const body={_subject:subj(r),_template:'table',_captcha:'false'};if(BOOKING_CC)body._cc=BOOKING_CC;lines(r).forEach(([k,v])=>body[k]=v);
+ const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),20000);let why='';
+ try{const res=await fetch('https://formsubmit.co/ajax/'+encodeURIComponent(BOOKING_EMAIL),{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:ctl.signal});
+  const j=await res.json().catch(()=>({}));
+  if(res.ok&&!(j.success===false||j.success==='false'))return;
+  if(/activat/i.test(j.message||''))return;
+  why=j.message||('HTTP '+res.status);
+ }catch(e){why=e&&e.name==='AbortError'?'timeout':(e&&e.message)||'network'}finally{clearTimeout(tm)}
+ console.warn('[whokeeper] quick send failed ('+why+'); sending through the standard form instead.');
+ window.__wkLastSendIssue=why;
+ await viaForm(body);
+}
 function mailto(r){return 'mailto:'+CONTACT_EMAIL+'?subject='+encodeURIComponent(subj(r))+'&body='+encodeURIComponent(lines(r).map(([k,v])=>k+': '+v).join('\n'))}
 function finish(r,how){r.sent=how;const l=loadB();if(!l.some(x=>x.id===r.id))l.push(r);saveB(l);saved=r;draft=null;draftRef=null;$('ref').value=r.id;$('result').textContent='';$('sendfail').hidden=true;
  $('confirmation-ref').textContent=r.id;$('confirm-start').textContent=fmt(r.start);$('confirm-end').textContent=fmt(r.end);$('confirm-bags').textContent=r.bags+' × '+money(r.total/r.bags);$('confirm-total').textContent=money(r.total);$('copy-status').textContent='';$('copy-ref').classList.remove('ok');setupDemo(r);mode('done');mine();$('view-booking').focus();sbtn.disabled=true}
